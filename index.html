@@ -933,10 +933,8 @@ Respond strictly in one of two ways:
         }
     </script>
 </body>
-</html> // ============================================================
-        // 5. CHECKOUT & AI RECEIPT VERIFICATION (ANTI-FRAUD & ANTI-REPEAT)
-        // ============================================================
-        async function computeFileHash(file) {
+</html>
+async function computeFileHash(file) {
             const buffer = await file.arrayBuffer();
             const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
             const hashArray = Array.from(new Uint8Array(hashBuffer));
@@ -968,7 +966,6 @@ Respond strictly in one of two ways:
             status.classList.remove("hidden");
 
             try {
-                // 1. Block exact duplicate file uploads before calling AI
                 const fileHash = await computeFileHash(file);
                 const usedReceipts = getUsedReceipts();
                 if (usedReceipts.hashes.includes(fileHash)) {
@@ -1025,14 +1022,12 @@ Respond ONLY with valid raw JSON (no markdown fences, no extra text):
 
                 const refId = (result.transactionRef || "").trim().toUpperCase();
 
-                // 2. Reject if AI detected fraud, mismatch, or old timestamp
                 if (!result.approved) {
                     status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
                     status.textContent = `REJECTED: ${result.reason || "Receipt failed authenticity or time verification."}`;
                     return;
                 }
 
-                // 3. Reject if Transaction Reference / Session ID is missing or already used
                 if (!refId || refId.length < 5) {
                     status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
                     status.textContent = "REJECTED: No valid Transaction Reference / Session ID found on this receipt.";
@@ -1045,7 +1040,6 @@ Respond ONLY with valid raw JSON (no markdown fences, no extra text):
                     return;
                 }
 
-                // 4. Record receipt fingerprint & upgrade user
                 saveUsedReceipt(fileHash, refId);
                 status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200";
                 status.textContent = `APPROVED: ${result.reason} (Ref: ${refId})`;
@@ -1058,6 +1052,3 @@ Respond ONLY with valid raw JSON (no markdown fences, no extra text):
                 input.value = "";
             }
         }
-```[cite: 1]
-
-If you'd like me to output the complete `index.html` file with this change already merged in, just say the word.
