@@ -933,4 +933,131 @@ Respond strictly in one of two ways:
         }
     </script>
 </body>
-</html>
+</html> // ============================================================
+        // 5. CHECKOUT & AI RECEIPT VERIFICATION (ANTI-FRAUD & ANTI-REPEAT)
+        // ============================================================
+        async function computeFileHash(file) {
+            const buffer = await file.arrayBuffer();
+            const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+        }
+
+        function getUsedReceipts() {
+            try {
+                return JSON.parse(localStorage.getItem("rw_used_receipts") || '{"hashes":[],"refs":[]}');
+            } catch {
+                return { hashes: [], refs: [] };
+            }
+        }
+
+        function saveUsedReceipt(hash, refId) {
+            const used = getUsedReceipts();
+            if (hash && !used.hashes.includes(hash)) used.hashes.push(hash);
+            if (refId && !used.refs.includes(refId)) used.refs.push(refId);
+            localStorage.setItem("rw_used_receipts", JSON.stringify(used));
+        }
+
+        async function handleReceiptAutoUpgrade(input) {
+            const file = input.files?.[0];
+            if (!file) return;
+
+            const status = document.getElementById("receipt-status");
+            status.className = "mt-3 p-3 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200";
+            status.textContent = "Running security & authenticity checks on receipt...";
+            status.classList.remove("hidden");
+
+            try {
+                // 1. Block exact duplicate file uploads before calling AI
+                const fileHash = await computeFileHash(file);
+                const usedReceipts = getUsedReceipts();
+                if (usedReceipts.hashes.includes(fileHash)) {
+                    status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
+                    status.textContent = "REJECTED: This exact receipt image has already been used.";
+                    return;
+                }
+
+                const base64Data = await fileToBase64(file);
+                const mimeType = file.type || "image/png";
+                const nowStr = new Date().toLocaleString("en-NG", { timeZone: "Africa/Lagos" });
+
+                const prompt = `You are a strict payment fraud & verification analyst for Research Writer.
+Inspect this uploaded payment receipt with extreme scrutiny.
+
+EXPECTED PAYMENT DETAILS:
+- Bank: ${BANK_CONFIG.bankName}
+- Account Number: ${BANK_CONFIG.accountNumber}
+- Account Name: ${BANK_CONFIG.accountName}
+- Expected Amount: ₦${selectedPlan.amount.toLocaleString()} (or ${selectedPlan.amount})
+- Current Date & Time (WAT / Nigeria): ${nowStr}
+
+MANDATORY VERIFICATION & ANTI-FRAUD CHECKS:
+1. ACCOUNT & AMOUNT MATCH: Confirm the recipient bank, account number (${BANK_CONFIG.accountNumber}), account name (${BANK_CONFIG.accountName}), and amount (₦${selectedPlan.amount.toLocaleString()}) match clearly.
+2. TIMESTAMP & RECENCY: Locate the transaction date and time on the receipt. REJECT if the date/time is missing, unreadable, in the future, or older than 24 hours relative to ${nowStr}.
+3. FAKE / EDITED / AI-GENERATED DETECTION: Check closely for any signs of forgery or fabrication:
+   - Mismatched fonts, font weights, colors, or uneven text alignment/spacing
+   - Blurry patches, pixelation, or cloning artifacts around the amount, date, or account details
+   - Missing or nonsensical Transaction Reference / Session ID / NIP Reference
+   - Watermarks, mock-up templates, fake bank alert UIs, or AI-generated image artifacts
+   - Transaction status not explicitly showing "Successful", "Completed", or "Approved"
+
+Respond ONLY with valid raw JSON (no markdown fences, no extra text):
+{
+  "approved": true or false,
+  "transactionRef": "extracted session ID or transaction reference, or empty string if missing",
+  "receiptDateTime": "extracted date and time from receipt",
+  "reason": "brief explanation of approval or exact reason for rejection"
+}`;
+
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            { inlineData: { mimeType, data: base64Data } }
+                        ]
+                    }]
+                };
+
+                const rawResponse = await callGeminiAPI(payload, 1);
+                const cleanJson = rawResponse.replace(/```json|```/gi, "").trim();
+                const result = JSON.parse(cleanJson);
+
+                const refId = (result.transactionRef || "").trim().toUpperCase();
+
+                // 2. Reject if AI detected fraud, mismatch, or old timestamp
+                if (!result.approved) {
+                    status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
+                    status.textContent = `REJECTED: ${result.reason || "Receipt failed authenticity or time verification."}`;
+                    return;
+                }
+
+                // 3. Reject if Transaction Reference / Session ID is missing or already used
+                if (!refId || refId.length < 5) {
+                    status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
+                    status.textContent = "REJECTED: No valid Transaction Reference / Session ID found on this receipt.";
+                    return;
+                }
+
+                if (usedReceipts.refs.includes(refId)) {
+                    status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
+                    status.textContent = `REJECTED: Transaction reference (${refId}) has already been used.`;
+                    return;
+                }
+
+                // 4. Record receipt fingerprint & upgrade user
+                saveUsedReceipt(fileHash, refId);
+                status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200";
+                status.textContent = `APPROVED: ${result.reason} (Ref: ${refId})`;
+                setTimeout(() => activatePlan(selectedPlan.name, selectedPlan.wordLimit), 1200);
+
+            } catch (err) {
+                status.className = "mt-3 p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200";
+                status.textContent = `Could not verify receipt right now: ${err.message}. Please upload a clear, unedited receipt.`;
+            } finally {
+                input.value = "";
+            }
+        }
+```[cite: 1]
+
+If you'd like me to output the complete `index.html` file with this change already merged in, just say the word.
